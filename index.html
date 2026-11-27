@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matcha Focus — Pomodoro Companion</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream:    '#FAF6F0',
+            parchment:'#F0E8DC',
+            card:     '#FFFDF9',
+            sage:     '#D4DCD0',
+            matcha:   '#4A6B53',
+            matchaLight:'#6A8C73',
+            hojicha:  '#8C6D53',
+            hojichaLight:'#A8896E',
+            inkLight: '#6B6560',
+            ink:      '#3D3530',
+          },
+          fontFamily: {
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans:  ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          boxShadow: {
+            card: '0 4px 24px rgba(90,70,55,0.08), 0 1px 4px rgba(90,70,55,0.06)',
+            inner: 'inset 0 1px 3px rgba(90,70,55,0.08)',
+          },
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* ── Paper grain texture ── */
+    body {
+      background-color: #FAF6F0;
+      background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.035'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+      background-blend-mode: multiply;
+      min-height: 100vh;
+    }
+
+    /* ── Steam paths ── */
+    .steam-path {
+      fill: none;
+      stroke: #c8d8c0;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      opacity: 0;
+      animation: steamRise 3s ease-in-out infinite;
+    }
+    .steam-path:nth-child(2) { animation-delay: 1s; }
+    .steam-path:nth-child(3) { animation-delay: 2s; }
+
+    @keyframes steamRise {
+      0%   { opacity: 0;    transform: translateY(0)   scaleX(1); }
+      30%  { opacity: 0.7;  transform: translateY(-8px) scaleX(1.05); }
+      70%  { opacity: 0.5;  transform: translateY(-18px) scaleX(0.95); }
+      100% { opacity: 0;    transform: translateY(-28px) scaleX(1); }
+    }
+
+    /* Focus session: steam speeds up */
+    .steam-fast .steam-path          { animation-duration: 1.4s; }
+    .steam-fast .steam-path:nth-child(2) { animation-delay: 0.46s; }
+    .steam-fast .steam-path:nth-child(3) { animation-delay: 0.93s; }
+
+    /* Break session: steam slows */
+    .steam-slow .steam-path          { animation-duration: 5s; }
+    .steam-slow .steam-path:nth-child(2) { animation-delay: 1.66s; }
+    .steam-slow .steam-path:nth-child(3) { animation-delay: 3.33s; }
+
+    /* ── Progress ring ── */
+    #progress-ring {
+      transition: stroke-dashoffset 1s linear;
+      transform-origin: center;
+      transform: rotate(-90deg);
+    }
+
+    /* ── Pulse on running ── */
+    @keyframes ringPulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.75; }
+    }
+    .ring-pulse { animation: ringPulse 2s ease-in-out infinite; }
+
+    /* ── Task item entrance ── */
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .task-enter { animation: fadeSlideIn 0.25s ease forwards; }
+
+    /* ── Sound btn active glow ── */
+    .sound-active {
+      box-shadow: 0 0 0 2px #4A6B53, 0 0 12px rgba(74,107,83,0.25);
+    }
+
+    /* ── Scrollbar styling ── */
+    #task-list::-webkit-scrollbar { width: 4px; }
+    #task-list::-webkit-scrollbar-track { background: transparent; }
+    #task-list::-webkit-scrollbar-thumb { background: #D4DCD0; border-radius: 9999px; }
+
+    /* ── Checked task ── */
+    .task-checked span { text-decoration: line-through; opacity: 0.45; }
+
+    /* ── Mode toggle pill ── */
+    .mode-btn {
+      padding: 0.35rem 1rem;
+      border-radius: 9999px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 0.78rem;
+      font-weight: 500;
+      transition: all 0.2s;
+      cursor: pointer;
+      color: #6B6560;
+      background: transparent;
+    }
+    .mode-btn.active {
+      background: #4A6B53;
+      color: #fff;
+    }
+
+    /* ── Control button base ── */
+    .ctrl-btn {
+      transition: transform 0.15s, opacity 0.15s;
+    }
+    .ctrl-btn:hover  { transform: scale(1.05); }
+    .ctrl-btn:active { transform: scale(0.97); }
+
+    /* ── Notification flash ── */
+    @keyframes notifyFlash {
+      0%,100% { opacity:0; transform:translateY(-6px); }
+      15%,85% { opacity:1; transform:translateY(0); }
+    }
+    .notify-show { animation: notifyFlash 3s ease forwards; }
+  </style>
+</head>
+
+<body class="font-sans min-h-screen flex flex-col items-center justify-center px-4 py-10"
+      style="background: linear-gradient(145deg, #FAF6F0 0%, #F0E8DC 100%);">
+
+  <!-- ── Notification Toast ── -->
+  <div id="toast"
+       class="fixed top-5 left-1/2 -translate-x-1/2 z-50 opacity-0 pointer-events-none
+              bg-matcha text-white text-sm font-sans font-medium px-5 py-2.5 rounded-full shadow-lg">
+    🍵 Time's up!
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       MAIN CARD
+  ══════════════════════════════════════════ -->
+  <main class="w-full max-w-sm md:max-w-md bg-card border border-sage rounded-2xl shadow-card px-6 py-8 md:px-10 md:py-10 flex flex-col gap-7">
+
+    <!-- Header -->
+    <header class="text-center">
+      <p class="text-xs font-sans font-medium tracking-[0.18em] uppercase text-hojicha opacity-70 mb-1">matcha focus</p>
+      <h1 class="font-serif text-2xl md:text-3xl text-ink leading-snug">Your calm corner<br/><em>to do deep work.</em></h1>
+    </header>
+
+    <!-- ── Matcha Cup SVG ── -->
+    <div class="flex justify-center select-none" aria-hidden="true">
+      <div id="steam-container" class="steam-slow" style="width:160px; height:180px;">
+        <svg viewBox="0 0 160 180" fill="none" xmlns="http://www.w3.org/2000/svg" width="160" height="180">
+
+          <!-- Steam wisps -->
+          <g id="steam-group">
+            <path class="steam-path" d="M62 62 C60 54, 66 48, 64 40" />
+            <path class="steam-path" d="M80 58 C78 48, 85 42, 83 32" />
+            <path class="steam-path" d="M98 62 C100 52, 94 46, 96 36" />
+          </g>
+
+          <!-- Saucer -->
+          <ellipse cx="80" cy="148" rx="52" ry="10" fill="#C8B89A" opacity="0.35"/>
+          <ellipse cx="80" cy="145" rx="48" ry="8" fill="#D9C9AF" opacity="0.5"/>
+
+          <!-- Cup body -->
+          <path d="M38 80 Q36 130 80 138 Q124 130 122 80 Z" fill="#E8DFD0"/>
+          <path d="M38 80 Q36 130 80 138 Q124 130 122 80 Z" fill="url(#cupGrad)"/>
+
+          <!-- Cup rim -->
+          <ellipse cx="80" cy="80" rx="42" ry="10" fill="#EDE4D5"/>
+          <ellipse cx="80" cy="80" rx="40" ry="8.5" fill="#E5DBC9"/>
+
+          <!-- Matcha surface -->
+          <ellipse cx="80" cy="80" rx="37" ry="7" fill="#6B8F6E" opacity="0.9"/>
+          <ellipse cx="80" cy="80" rx="37" ry="7" fill="url(#matchaGrad)"/>
+
+          <!-- Matcha surface sheen -->
+          <ellipse cx="72" cy="78.5" rx="14" ry="3" fill="#8DB38B" opacity="0.4"/>
+
+          <!-- Handle -->
+          <path d="M122 90 C142 90, 148 108, 142 116 C136 124, 124 122, 122 116"
+                stroke="#D9C9AF" stroke-width="6" stroke-linecap="round" fill="none"/>
+          <path d="M122 90 C140 90, 146 108, 140 116 C135 122, 124 121, 122 116"
+                stroke="#C8B89A" stroke-width="3" stroke-linecap="round" fill="none"/>
+
+          <!-- Cup shadow/depth line -->
+          <path d="M42 100 Q40 128 80 136 Q120 128 118 100" stroke="#C8B89A" stroke-width="1" opacity="0.4" fill="none"/>
+
+          <!-- Subtle ceramic highlight -->
+          <path d="M48 82 Q50 95 52 112" stroke="white" stroke-width="3" stroke-linecap="round" opacity="0.25"/>
+
+          <defs>
+            <linearGradient id="cupGrad" x1="38" y1="80" x2="122" y2="138" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#EDE4D5" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#C8B89A" stop-opacity="0.4"/>
+            </linearGradient>
+            <radialGradient id="matchaGrad" cx="40%" cy="40%" r="60%">
+              <stop offset="0%" stop-color="#7FA87D"/>
+              <stop offset="100%" stop-color="#4A6B53"/>
+            </radialGradient>
+          </defs>
+        </svg>
+      </div>
+    </div>
+
+    <!-- ── Mode Toggle ── -->
+    <div class="flex justify-center">
+      <div class="inline-flex gap-1 bg-parchment border border-sage rounded-full p-1">
+        <button id="btn-focus" class="mode-btn active" onclick="switchMode('focus')">Focus 25</button>
+        <button id="btn-short" class="mode-btn" onclick="switchMode('short')">Break 5</button>
+        <button id="btn-long"  class="mode-btn" onclick="switchMode('long')">Long 15</button>
+      </div>
+    </div>
+
+    <!-- ── Timer Ring ── -->
+    <div class="flex justify-center">
+      <div class="relative" style="width:200px;height:200px;">
+        <svg width="200" height="200" viewBox="0 0 200 200" class="absolute inset-0">
+          <!-- Track ring -->
+          <circle cx="100" cy="100" r="88"
+                  fill="none" stroke="#E8E0D8" stroke-width="6"/>
+          <!-- Progress ring -->
+          <circle id="progress-ring"
+                  cx="100" cy="100" r="88"
+                  fill="none"
+                  stroke="#4A6B53"
+                  stroke-width="6"
+                  stroke-linecap="round"
+                  stroke-dasharray="553"
+                  stroke-dashoffset="0"/>
+        </svg>
+        <!-- Timer display -->
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <span id="timer-display"
+                class="font-serif text-5xl font-semibold text-ink leading-none tracking-tight select-none">
+            25:00
+          </span>
+          <span id="mode-label"
+                class="font-sans text-xs font-medium tracking-widest uppercase text-inkLight mt-2 select-none">
+            focus
+          </span>
+          <span id="session-counter"
+                class="font-sans text-[11px] text-inkLight opacity-60 mt-1 select-none">
+            session 1
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Control Buttons ── -->
+    <div class="flex items-center justify-center gap-4">
+      <!-- Reset -->
+      <button id="btn-reset" onclick="resetTimer()"
+              class="ctrl-btn w-11 h-11 rounded-full border border-sage bg-card flex items-center justify-center text-inkLight hover:text-hojicha hover:border-hojichaLight"
+              title="Reset">
+        <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+      </button>
+
+      <!-- Play / Pause (main) -->
+      <button id="btn-play" onclick="toggleTimer()"
+              class="ctrl-btn w-16 h-16 rounded-full bg-matcha text-white flex items-center justify-center shadow-md hover:bg-matchaLight"
+              title="Start / Pause">
+        <svg id="icon-play" width="22" height="22" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M5 3l14 9-14 9V3z"/>
+        </svg>
+        <svg id="icon-pause" width="22" height="22" fill="currentColor" viewBox="0 0 24 24" class="hidden">
+          <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+        </svg>
+      </button>
+
+      <!-- Skip -->
+      <button id="btn-skip" onclick="skipSession()"
+              class="ctrl-btn w-11 h-11 rounded-full border border-sage bg-card flex items-center justify-center text-inkLight hover:text-matcha hover:border-matchaLight"
+              title="Skip to next">
+        <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+          <path d="M5 4l10 8-10 8V4z"/>
+          <line x1="19" y1="5" x2="19" y2="19"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- ── Ambient Sound Toggles ── -->
+    <div>
+      <p class="font-sans text-[11px] font-medium tracking-[0.15em] uppercase text-inkLight opacity-60 mb-3 text-center">Ambient</p>
+      <div class="flex justify-center gap-3">
+        <button id="sound-rain" onclick="toggleSound('rain')"
+                class="ctrl-btn flex flex-col items-center gap-1.5 px-4 py-3 rounded-xl border border-sage bg-card text-inkLight text-xs font-sans font-medium hover:border-matchaLight hover:text-matcha"
+                title="Rain on window">
+          <span class="text-xl leading-none">🌧️</span>
+          <span>Rain</span>
+        </button>
+        <button id="sound-cafe" onclick="toggleSound('cafe')"
+                class="ctrl-btn flex flex-col items-center gap-1.5 px-4 py-3 rounded-xl border border-sage bg-card text-inkLight text-xs font-sans font-medium hover:border-matchaLight hover:text-matcha"
+                title="Café chatter">
+          <span class="text-xl leading-none">☕</span>
+          <span>Café</span>
+        </button>
+        <button id="sound-vinyl" onclick="toggleSound('vinyl')"
+                class="ctrl-btn flex flex-col items-center gap-1.5 px-4 py-3 rounded-xl border border-sage bg-card text-inkLight text-xs font-sans font-medium hover:border-matchaLight hover:text-matcha"
+                title="Vinyl crackle">
+          <span class="text-xl leading-none">🎵</span>
+          <span>Vinyl</span>
+        </button>
+      </div>
+
+      <!-- Volume slider -->
+      <div class="mt-3 flex items-center gap-3 px-2">
+        <span class="text-inkLight opacity-50 text-xs">🔈</span>
+        <input id="vol-slider" type="range" min="0" max="1" step="0.01" value="0.4"
+               oninput="setVolume(this.value)"
+               class="flex-1 h-1 appearance-none rounded-full cursor-pointer"
+               style="accent-color:#4A6B53;" />
+        <span class="text-inkLight opacity-50 text-xs">🔊</span>
+      </div>
+    </div>
+
+    <!-- ── Session Intention / Task List ── -->
+    <div>
+      <div class="flex items-baseline justify-between mb-3">
+        <p class="font-serif text-base font-semibold text-ink">Session Intentions</p>
+        <span id="task-count" class="font-sans text-[11px] text-inkLight opacity-50">0 tasks</span>
+      </div>
+
+      <!-- Add task input -->
+      <form id="task-form" onsubmit="addTask(event)"
+            class="flex gap-2 mb-3">
+        <input id="task-input"
+               type="text"
+               maxlength="80"
+               placeholder="Add an intention…"
+               class="flex-1 bg-parchment border border-sage rounded-xl px-4 py-2.5 font-sans text-sm text-ink placeholder-inkLight placeholder-opacity-40 outline-none focus:border-matchaLight focus:ring-1 focus:ring-matchaLight/30 transition"
+               autocomplete="off" />
+        <button type="submit"
+                class="ctrl-btn w-10 h-10 rounded-xl bg-matcha text-white flex items-center justify-center hover:bg-matchaLight flex-shrink-0">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" viewBox="0 0 24 24">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+      </form>
+
+      <!-- Task list -->
+      <ul id="task-list" class="flex flex-col gap-1.5 max-h-52 overflow-y-auto pr-1"></ul>
+
+      <!-- Empty state -->
+      <div id="task-empty" class="text-center py-5 text-inkLight opacity-40">
+        <p class="font-sans text-sm italic">Set an intention for your session…</p>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="text-center pt-1">
+      <p class="font-sans text-[11px] text-inkLight opacity-35 tracking-wide">
+        Focus deeply. Rest gently. 🍃
+      </p>
+    </footer>
+  </main>
+
+  <!-- ════════════════════════════════════════
+       JAVASCRIPT
+  ════════════════════════════════════════ -->
+  <script>
+  /* ── Constants ── */
+  const MODES = {
+    focus: { label: 'focus',      mins: 25, color: '#4A6B53' },
+    short: { label: 'short break', mins: 5,  color: '#8C6D53' },
+    long:  { label: 'long break',  mins: 15, color: '#8C6D53' },
+  };
+  const CIRCUMFERENCE = 2 * Math.PI * 88; // ≈ 553
+
+  /* ── State ── */
+  let currentMode   = 'focus';
+  let totalSeconds  = MODES.focus.mins * 60;
+  let remaining     = totalSeconds;
+  let isRunning     = false;
+  let intervalId    = null;
+  let sessionCount  = 1;
+  let tasks         = [];
+
+  /* ── DOM refs ── */
+  const display       = document.getElementById('timer-display');
+  const modeLabel     = document.getElementById('mode-label');
+  const sessionLabel  = document.getElementById('session-counter');
+  const ring          = document.getElementById('progress-ring');
+  const steamEl       = document.getElementById('steam-container');
+  const toast         = document.getElementById('toast');
+  const iconPlay      = document.getElementById('icon-play');
+  const iconPause     = document.getElementById('icon-pause');
+  const taskInput     = document.getElementById('task-input');
+  const taskList      = document.getElementById('task-list');
+  const taskEmpty     = document.getElementById('task-empty');
+  const taskCountEl   = document.getElementById('task-count');
+
+  /* ════════════════════════════════
+     TIMER
+  ════════════════════════════════ */
+  function switchMode(mode) {
+    if (isRunning) pauseTimer();
+    currentMode  = mode;
+    totalSeconds = MODES[mode].mins * 60;
+    remaining    = totalSeconds;
+    updateDisplay();
+    updateRing();
+    updateModeUI();
+    document.getElementById('btn-focus').classList.toggle('active', mode === 'focus');
+    document.getElementById('btn-short').classList.toggle('active', mode === 'short');
+    document.getElementById('btn-long').classList.toggle('active', mode  === 'long');
+    ring.setAttribute('stroke', MODES[mode].color);
+  }
+
+  function toggleTimer() {
+    isRunning ? pauseTimer() : startTimer();
+  }
+
+  function startTimer() {
+    if (remaining === 0) remaining = totalSeconds;
+    isRunning = true;
+    iconPlay.classList.add('hidden');
+    iconPause.classList.remove('hidden');
+    setSteamSpeed(currentMode === 'focus' ? 'fast' : 'slow');
+    intervalId = setInterval(tick, 1000);
+  }
+
+  function pauseTimer() {
+    isRunning = false;
+    clearInterval(intervalId);
+    iconPlay.classList.remove('hidden');
+    iconPause.classList.add('hidden');
+    setSteamSpeed('normal');
+  }
+
+  function resetTimer() {
+    pauseTimer();
+    remaining = totalSeconds;
+    updateDisplay();
+    updateRing();
+  }
+
+  function skipSession() {
+    pauseTimer();
+    handleSessionEnd(true);
+  }
+
+  function tick() {
+    if (remaining > 0) {
+      remaining--;
+      updateDisplay();
+      updateRing();
+    } else {
+      handleSessionEnd(false);
+    }
+  }
+
+  function handleSessionEnd(skipped) {
+    pauseTimer();
+    if (!skipped) {
+      showToast(currentMode === 'focus' ? '🍵 Focus session complete! Take a break.' : '✨ Break over. Ready to focus?');
+      playDing();
+    }
+    // Auto-advance: focus → short break → focus (every 4th → long break)
+    if (currentMode === 'focus') {
+      sessionCount++;
+      sessionLabel.textContent = `session ${sessionCount}`;
+      const nextBreak = (sessionCount % 4 === 0) ? 'long' : 'short';
+      switchMode(nextBreak);
+    } else {
+      switchMode('focus');
+    }
+  }
+
+  function updateDisplay() {
+    const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+    const s = String(remaining % 60).padStart(2, '0');
+    display.textContent = `${m}:${s}`;
+    document.title = `${m}:${s} · Matcha Focus`;
+  }
+
+  function updateRing() {
+    const fraction = remaining / totalSeconds;
+    const offset   = CIRCUMFERENCE * (1 - fraction);
+    ring.style.strokeDashoffset = offset;
+    if (isRunning) {
+      ring.classList.add('ring-pulse');
+    } else {
+      ring.classList.remove('ring-pulse');
+    }
+  }
+
+  function updateModeUI() {
+    modeLabel.textContent = MODES[currentMode].label;
+  }
+
+  function setSteamSpeed(speed) {
+    steamEl.classList.remove('steam-fast', 'steam-slow', 'steam-normal');
+    if (speed === 'fast')   steamEl.classList.add('steam-fast');
+    else if (speed === 'slow') steamEl.classList.add('steam-slow');
+  }
+
+  /* ── Toast ── */
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.style.opacity = '0';
+    toast.classList.remove('notify-show');
+    void toast.offsetWidth; // reflow
+    toast.classList.add('notify-show');
+    toast.style.opacity = '';
+    setTimeout(() => toast.classList.remove('notify-show'), 3200);
+  }
+
+  /* ── Ding sound (simple Web Audio) ── */
+  function playDing() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc  = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(528, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.6);
+      gain.gain.setValueAtTime(0.4, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.2);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 1.3);
+      osc.onended = () => ctx.close();
+    } catch(e) {}
+  }
+
+  /* ════════════════════════════════
+     AMBIENT SOUNDS (Web Audio API)
+  ════════════════════════════════ */
+  let audioCtx    = null;
+  let masterGain  = null;
+  const activeSounds = {};
+
+  function ensureAudioCtx() {
+    if (!audioCtx) {
+      audioCtx   = new (window.AudioContext || window.webkitAudioContext)();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.4;
+      masterGain.connect(audioCtx.destination);
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  /* ── Rain ── */
+  function createRain(ctx, dest) {
+    const bufSize = ctx.sampleRate * 2;
+    const buf     = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data    = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1);
+
+    const src    = ctx.createBufferSource();
+    src.buffer   = buf;
+    src.loop     = true;
+
+    // High-shelf to give "rain hiss"
+    const hpf    = ctx.createBiquadFilter();
+    hpf.type     = 'highpass';
+    hpf.frequency.value = 2200;
+
+    const shelf  = ctx.createBiquadFilter();
+    shelf.type   = 'highshelf';
+    shelf.frequency.value = 5000;
+    shelf.gain.value = 4;
+
+    const gain   = ctx.createGain();
+    gain.gain.value = 0.55;
+
+    // Occasional drip pings
+    const lfo    = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.frequency.value = 0.4;
+    lfoGain.gain.value = 0.12;
+    lfo.connect(lfoGain);
+    lfoGain.connect(gain.gain);
+    lfo.start();
+
+    src.connect(hpf);
+    hpf.connect(shelf);
+    shelf.connect(gain);
+    gain.connect(dest);
+    src.start();
+
+    return { src, lfo, gain };
+  }
+
+  /* ── Café chatter ── */
+  function createCafe(ctx, dest) {
+    const nodes = [];
+    const masterGainNode = ctx.createGain();
+    masterGainNode.gain.value = 0.35;
+    masterGainNode.connect(dest);
+
+    // Multiple layered noise sources at different frequencies = café murmur
+    const configs = [
+      { freq: 320,  bw: 180, vol: 0.18, rate: 0.11 },
+      { freq: 500,  bw: 250, vol: 0.14, rate: 0.17 },
+      { freq: 800,  bw: 320, vol: 0.10, rate: 0.07 },
+      { freq: 1200, bw: 400, vol: 0.07, rate: 0.21 },
+    ];
+
+    configs.forEach(c => {
+      const bufSize = ctx.sampleRate * 3;
+      const buf     = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data    = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1);
+
+      const src  = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop   = true;
+      src.playbackRate.value = 0.9 + Math.random() * 0.2;
+
+      const bpf  = ctx.createBiquadFilter();
+      bpf.type   = 'bandpass';
+      bpf.frequency.value = c.freq;
+      bpf.Q.value = c.freq / c.bw;
+
+      const gain = ctx.createGain();
+      gain.gain.value = c.vol;
+
+      // LFO for natural volume swell (conversations)
+      const lfo  = ctx.createOscillator();
+      lfo.frequency.value = c.rate;
+      const lfoG = ctx.createGain();
+      lfoG.gain.value = c.vol * 0.6;
+      lfo.connect(lfoG);
+      lfoG.connect(gain.gain);
+      lfo.start();
+
+      src.connect(bpf);
+      bpf.connect(gain);
+      gain.connect(masterGainNode);
+      src.start();
+
+      nodes.push({ src, lfo, gain });
+    });
+
+    return { nodes, masterGainNode };
+  }
+
+  /* ── Vinyl crackle ── */
+  function createVinyl(ctx, dest) {
+    const bufSize = ctx.sampleRate * 1.5;
+    const buf     = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data    = buf.getChannelData(0);
+
+    // Sparse crackle impulses
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = Math.random() < 0.0008
+        ? (Math.random() * 2 - 1) * (0.4 + Math.random() * 0.6)
+        : 0;
+    }
+    // Add very low-level hiss
+    for (let i = 0; i < bufSize; i++) {
+      data[i] += (Math.random() * 2 - 1) * 0.015;
+    }
+
+    const src  = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop   = true;
+
+    const hpf  = ctx.createBiquadFilter();
+    hpf.type   = 'highpass';
+    hpf.frequency.value = 1800;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.6;
+
+    // Warm low rumble (record motor)
+    const osc  = ctx.createOscillator();
+    osc.frequency.value = 33;
+    const oscG = ctx.createGain();
+    oscG.gain.value = 0.025;
+    osc.connect(oscG);
+    oscG.connect(dest);
+    osc.start();
+
+    src.connect(hpf);
+    hpf.connect(gain);
+    gain.connect(dest);
+    src.start();
+
+    return { src, osc, gain };
+  }
+
+  function toggleSound(type) {
+    ensureAudioCtx();
+    const btn = document.getElementById(`sound-${type}`);
+
+    if (activeSounds[type]) {
+      // Stop
+      const s = activeSounds[type];
+      try {
+        if (s.src)  s.src.stop();
+        if (s.lfo)  s.lfo.stop();
+        if (s.osc)  s.osc.stop();
+        if (s.nodes) s.nodes.forEach(n => { try { n.src.stop(); n.lfo.stop(); } catch(e){} });
+      } catch(e) {}
+      delete activeSounds[type];
+      btn.classList.remove('sound-active', 'border-matcha', 'text-matcha');
+      btn.classList.add('border-sage', 'text-inkLight');
+    } else {
+      // Start
+      let sound;
+      if (type === 'rain')  sound = createRain(audioCtx, masterGain);
+      if (type === 'cafe')  sound = createCafe(audioCtx, masterGain);
+      if (type === 'vinyl') sound = createVinyl(audioCtx, masterGain);
+      activeSounds[type] = sound;
+      btn.classList.add('sound-active', 'border-matcha', 'text-matcha');
+      btn.classList.remove('border-sage', 'text-inkLight');
+    }
+  }
+
+  function setVolume(val) {
+    if (masterGain) masterGain.gain.value = parseFloat(val);
+  }
+
+  /* ════════════════════════════════
+     TASK LIST
+  ════════════════════════════════ */
+  function addTask(e) {
+    e.preventDefault();
+    const text = taskInput.value.trim();
+    if (!text) return;
+    tasks.push({ id: Date.now(), text, done: false });
+    taskInput.value = '';
+    renderTasks();
+  }
+
+  function toggleTask(id) {
+    const t = tasks.find(t => t.id === id);
+    if (t) t.done = !t.done;
+    renderTasks();
+  }
+
+  function deleteTask(id) {
+    tasks = tasks.filter(t => t.id !== id);
+    renderTasks();
+  }
+
+  function renderTasks() {
+    taskList.innerHTML = '';
+    taskEmpty.style.display = tasks.length === 0 ? '' : 'none';
+    taskCountEl.textContent = tasks.length === 1 ? '1 task' : `${tasks.length} tasks`;
+
+    tasks.forEach((task, idx) => {
+      const li = document.createElement('li');
+      li.className = `task-enter flex items-center gap-3 px-3 py-2.5 rounded-xl bg-parchment border border-sage group
+                      ${task.done ? 'task-checked opacity-70' : ''}`;
+      li.style.animationDelay = `${idx * 0.04}s`;
+
+      li.innerHTML = `
+        <!-- Checkbox -->
+        <button onclick="toggleTask(${task.id})"
+                class="flex-shrink-0 w-5 h-5 rounded-md border-2 flex items-center justify-center transition
+                       ${task.done ? 'bg-matcha border-matcha' : 'border-sage hover:border-matchaLight'}"
+                title="Mark done">
+          ${task.done ? `<svg width="10" height="10" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" viewBox="0 0 12 12"><path d="M2 6l3 3 5-5"/></svg>` : ''}
+        </button>
+        <!-- Text -->
+        <span class="flex-1 font-sans text-sm text-ink leading-snug">${escHtml(task.text)}</span>
+        <!-- Delete -->
+        <button onclick="deleteTask(${task.id})"
+                class="opacity-0 group-hover:opacity-100 flex-shrink-0 w-5 h-5 flex items-center justify-center text-inkLight hover:text-hojicha transition"
+                title="Remove">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 12 12">
+            <path d="M1 1l10 10M11 1L1 11"/>
+          </svg>
+        </button>`;
+      taskList.appendChild(li);
+    });
+  }
+
+  function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  /* ── Init ── */
+  updateDisplay();
+  updateRing();
+  updateModeUI();
+  renderTasks();
+  ring.style.strokeDasharray = CIRCUMFERENCE;
+  ring.style.strokeDashoffset = '0';
+  </script>
+</body>
+</html>
